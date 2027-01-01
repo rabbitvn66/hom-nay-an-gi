@@ -1,6 +1,6 @@
 # DO05 · Triển khai và kiểm tra bản bàn giao
 
-KAN-322 · Hạn 23/12/2026. Chờ INT04, QA11 và SHA được duyệt trên main. Chưa triển khai bản cuối. Hiền có thể chạy kiểm tra qua URL công khai mà không cần quyền Vercel.
+KAN-322 · Hạn 23/12/2026. Main hiện ở `c43683e`. Chờ xác nhận chuyển nhánh INT04, QA11 và SHA Sprint 4 được duyệt trên main. Chưa triển khai bản cuối. Hiền có thể chạy kiểm tra qua URL công khai mà không cần quyền Vercel.
 
 ## Phân công và điều kiện
 
@@ -20,6 +20,10 @@ KAN-322 · Hạn 23/12/2026. Chờ INT04, QA11 và SHA được duyệt trên ma
 
 Triển khai BE đúng SHA, kiểm tra `/api/health`, sau đó build FE với origin BE đã xác nhận. Rà lại origin FE thực tế trong CORS. Nếu thay đổi biến frontend thì build lại. Mở trực tiếp `/search` và tải lại để xác minh điều hướng SPA.
 
+### Đối chiếu quyền danh mục trước khi phát hành
+
+Trên main `44a2d6d`, migration `202612130001_categories_service_role_read.sql` cấp SELECT cho hai cột `nhom_tt` và `gia_tri`. Backend hiện chỉ đọc hai cột đó khi tải danh mục. Trên nhánh KAN-297 `8f0f656`, migration `202612160001_dish_category_grants.sql` mở rộng SELECT cho cả bảng `thuoc_tinh_mon`. Kiểm tra PGlite xác nhận khác biệt này. Nhờ Bảo và Châu đối chiếu nhu cầu và lịch sử migration trước khi áp. Không tự chạy GRANT hoặc nạp lại seed trên hosted chỉ vì danh mục trả lỗi.
+
 ## Kiểm tra tự động cho Hiền
 
 Tại gốc repo có script DO05, dùng Node có fetch tích hợp. Nhập origin dạng `https://ten-mien`, không kèm đường dẫn, token hoặc tham số.
@@ -31,9 +35,30 @@ $be = Read-Host 'Origin HTTPS backend'
 node scripts/do05-smoke.mjs $fe $be
 ```
 
-Đối chiếu từng đường dẫn và mã trả về trong JSON. Mã thoát 0 khi tất cả kiểm tra đã chạy đạt, 1 khi có lỗi, 2 khi sai đầu vào. Nếu không lấy được món, hai bước phụ thuộc ID không chạy. Yêu cầu đủ 10/10 khi đối chiếu. Công cụ chỉ GET, từ chối chuyển hướng và chỉ cho HTTP ở loopback. Kiểm tra HTML ứng dụng, CORS, health, 401 khi thiếu phiên, danh mục, danh sách món, chi tiết, danh sách công thức và cấu trúc số đếm trên bài công khai nếu có. Việc tải HTML và mảng rỗng chưa chứng minh màn hình hoạt động hay có công thức mẫu.
+Đối chiếu từng đường dẫn và mã trả về trong JSON. Mã thoát 0 khi tất cả kiểm tra đã chạy đạt, 1 khi có lỗi, 2 khi sai đầu vào. Yêu cầu đủ 12/12. Nếu danh sách món, công thức hoặc bài trống, kiểm tra sẽ báo lỗi thiếu dữ liệu và bỏ qua bước cần ID. Chuẩn bị bộ dữ liệu công khai có món đầu tiên kèm công thức và ít nhất một bài trước khi chạy. Khi thiếu mẫu cần đối chiếu lại dữ liệu với Bảo trước khi kết luận lỗi API.
 
-Ngày 14/12, kiểm tra script đạt 3/3. Chạy thử với frontend build FE25, backend cục bộ nền 3187da4 và dữ liệu Supabase thật đạt 10/10. Chưa xác nhận HTTPS production, đăng nhập, quán hoặc thao tác đăng bài.
+Công cụ chỉ GET, từ chối chuyển hướng và chỉ cho HTTP ở loopback. Kiểm tra HTML ứng dụng, CORS, health, 401 khi thiếu phiên, danh mục, danh sách món, chi tiết món, danh sách công thức, chi tiết công thức thuộc đúng món, số đếm bài viết và khả năng đọc bình luận. Việc tải HTML chưa chứng minh tương tác trên trình duyệt.
+
+Ngày 16/12, kiểm tra script đạt 5/5. Chạy thử với frontend build FE25, backend cục bộ nền `44a2d6d` và dữ liệu Supabase thật đạt 12/12. Món 51 liên kết đúng công thức 49, bình luận bài 8 trả 200. Chưa xác nhận HTTPS production, đăng nhập, quán hoặc thao tác đăng bài.
+
+### Khi bản tích hợp đã có DB18 và BE21–23
+
+1. Đối chiếu `db@81e985d` với lịch sử migration của môi trường. Nhánh này đã có 18 tệp đánh số, gồm KAN-298 `20261221000100`, BE21 `20261222000100` và BE23 `20261222000200`. Không nạp thêm tệp PENDING cũ cho các phiên bản đã có. Đối chiếu hai tệp BE25 `20261221000200` và `20261221000300` tại `f3f3338` trước khi áp theo thứ tự. Nếu môi trường đã áp bản muộn hơn, nhờ Bảo xác nhận cách xử lý phiên bản còn thiếu.
+2. Lỗi BE23 42703 đã được xử lý trong migration Like-only. QA11 ghép thử 20 migration trong bộ nhớ, nạp seed hai lần vẫn có 12 quán và 17 mục thực đơn. Kiểm tra trạng thái duyệt của SQL nháp BE24 và migration Storage FS03 nếu nằm trong bản phát hành. Trước khi triển khai, cần kết quả chạy lại S46, S50 hoặc quyết định của PO cho từng lỗi P0 còn mở.
+3. Chọn ID thật của một món đang được bán, ví dụ Phở bò trên bộ mẫu. Không lấy ID tự sinh trong môi trường thử cục bộ làm ID production. Từ gốc repo chạy thêm ba bước kiểm tra quán và đánh giá bằng lệnh sau.
+
+```powershell
+$dishId = Read-Host 'ID món đã có trong thực đơn'
+node scripts/do05-smoke.mjs $fe $be $dishId
+```
+
+Khi truyền ID món, yêu cầu 15/15. Kiểm tra tọa độ, giá món và điểm của quán đầu tiên giữa danh sách, chi tiết và `GET /api/restaurants/:id/reviews?limit=1`. Tổng số bài có thể lớn hơn số bài có điểm. Đối chiếu số lượt và trung bình một chữ số thập phân với phân bố sao. Nếu có bài mới giữa các lần đọc, chạy lại trên dữ liệu ổn định trước khi ghi lỗi. Không truyền ID thì chỉ chạy 12 bước cơ bản.
+
+Ngày 23/12, `node --test scripts/do05-smoke.test.mjs` đạt 9/9. Theo main `c43683e`, bài viết trả like_count, comment_count và share_count. Không còn yêu cầu dislike_count. Bản build FE25 và backend main chạy cục bộ với Supabase thật đạt 12/12 GET, kể cả 401 khi thiếu phiên. Chờ PO cung cấp URL đã triển khai và ID món có bán sau INT04 để nghiệm thu 15 bước trên Vercel.
+
+Ngày 23/12, đã thử thêm bằng cách dùng backend FE25 `30066f7` cho các luồng cơ bản, chuyển các GET quán đến BE22 `d3a9b55` và GET đánh giá đến BE23 `c6ee57a` trong tiến trình local. Tổng 15/15 GET đạt trên Supabase thật với món 39, quán 1. Kiểm tra chi tiết khớp giá thực đơn và thống kê khi chưa có bài đánh giá. Không dùng kết quả ghép router này để thay thế lần chạy trên URL triển khai cuối. Sau khi có dữ liệu, chạy thêm với quán có bài công khai đã chấm sao.
+
+Sau khi đổi khóa Supabase, người có quyền triển khai kiểm tra lại biến môi trường phía backend đúng dự án, triển khai lại backend và chạy smoke test. Không đưa khóa đặc quyền vào biến frontend, log hoặc bằng chứng QA.
 
 ## Kiểm tra thủ công sau triển khai
 
