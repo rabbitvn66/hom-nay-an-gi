@@ -1264,9 +1264,87 @@ Dùng đối tượng `Restaurant` và `MenuItem` ở 10.0.
 
 ### 10.11. Phần của Bảo (FS01–FS03) — chờ điền
 
-- Lưu món yêu thích: `GET /api/me/favorites`, `PUT`/`DELETE /api/me/favorites/:dishId`.
+- Lưu món yêu thích: `GET /api/me/saved-dishes`, `PUT`/`DELETE /api/me/saved-dishes/:dishId`.
 - Sở thích ăn uống: `GET`/`PUT /api/me/preferences`.
 - Upload ảnh/video (P1).
+
+
+#### FS01 — Món yêu thích — Saved Dishes (FS01, US7, QĐ 1.6)
+
+- **Quyền truy cập:** Mọi endpoint trong mục này đều yêu cầu đăng nhập (`Authorization: Bearer <access_token>`) và tài khoản đang `ACTIVE`.
+- Backend xác thực token (`requireAuth`), đọc lại trạng thái tài khoản (`activeAccount`), rồi thực thi mọi truy vấn qua user client (`createUserClient(accessToken)`) để áp dụng trực tiếp RLS của bảng `mon_yeu_thich` và hàm `public.saved_dishes()`.
+- Mọi tham số `user_id`/`ma_nd` trong query hoặc body đều bị bỏ qua; danh tính luôn lấy từ token.
+- **Chống trùng (QĐ 1.6):** Bảng `mon_yeu_thich` dùng khóa chính ghép `(ma_nd, ma_mon)`. Mỗi món chỉ xuất hiện tối đa một lần trong danh sách của mỗi người dùng.
+
+##### `GET /api/me/saved-dishes` — Danh sách món đã lưu của tôi
+
+- Gọi RPC `public.saved_dishes()` (`SECURITY INVOKER`, lọc `ma_nd = auth.uid()`, sắp xếp mới lưu trước: `tao_luc DESC, ma_mon ASC`).
+- Không phân trang; trả envelope `{ "data": [ ] }`.
+- Món đã bị ẩn hoặc xóa (`khong_con_kha_dung = true`) vẫn giữ `dish_id`, trả `unavailable: true`, `name: null`, `image_url: null` để giao diện hiển thị `"Không còn tồn tại"` và cho phép `"Bỏ lưu"`.
+
+###### Response `200 OK`
+```json
+{
+  "data": [
+    {
+      "dish_id": 12,
+      "name": "Canh chua cá lóc",
+      "image_url": null,
+      "unavailable": false
+    },
+    {
+      "dish_id": 99,
+      "name": null,
+      "image_url": null,
+      "unavailable": true
+    }
+  ]
+}
+```
+
+| Trường | Kiểu | Nguồn DB |
+|---|---|---|
+| `dish_id` | integer | `mon_yeu_thich.ma_mon` (`saved_dishes().ma_mon`) |
+| `name` | string \| null | `mon_an.ten_mon` (`null` khi `unavailable = true`) |
+| `image_url` | string \| null | `mon_an.hinh_anh` (`null` khi `unavailable = true`) |
+| `unavailable` | boolean | `saved_dishes().khong_con_kha_dung` (`m.ma_mon IS NULL OR m.trang_thai <> 'ACTIVE'`) |
+
+Chưa lưu món nào: `200` + `{ "data": [] }`.
+
+Lỗi: `401 UNAUTHORIZED`, `403 FORBIDDEN` (tài khoản `LOCKED`), `409 PROFILE_NOT_FOUND`, `500 INTERNAL_ERROR`.
+
+---
+
+##### `PUT /api/me/saved-dishes/:dishId` — Lưu món yêu thích
+
+- `:dishId` phải là số nguyên dương (`/^[1-9]\d{0,14}$/`); sai trả `400 VALIDATION_ERROR` với `field: "dishId"`.
+- Chỉ cho phép lưu món tồn tại và có `trang_thai = 'ACTIVE'`; món không tồn tại hoặc đã bị ẩn/xóa trả `404 NOT_FOUND`.
+- **Idempotent:** Lần đầu lưu trả `201 Created`; nếu người dùng đã lưu món đó trước đó (trùng PK `23505`), API không tạo bản ghi trùng và trả `200 OK` với cùng dữ liệu món.
+
+###### Response `201 Created` (lưu mới) hoặc `200 OK` (đã lưu sẵn)
+```json
+{
+  "data": {
+    "dish_id": 12,
+    "name": "Canh chua cá lóc",
+    "image_url": null,
+    "unavailable": false
+  }
+}
+```
+
+Lỗi: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 PROFILE_NOT_FOUND`, `500 INTERNAL_ERROR`.
+
+---
+
+##### `DELETE /api/me/saved-dishes/:dishId` — Bỏ lưu món yêu thích
+
+- `:dishId` phải là số nguyên dương; sai trả `400 VALIDATION_ERROR` với `field: "dishId"`.
+- Xóa dòng trong `mon_yeu_thich` theo `ma_nd = auth.uid()` và `ma_mon = :dishId` dưới RLS.
+- **Cho phép bỏ lưu món đã bị ẩn/xóa (QĐ 1.6):** không yêu cầu món còn `ACTIVE`.
+- **Idempotent:** trả `204 No Content` (kể cả khi món chưa có trong danh sách đã lưu).
+
+Lỗi: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `409 PROFILE_NOT_FOUND`, `500 INTERNAL_ERROR`.
 
 ---
 

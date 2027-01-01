@@ -15,6 +15,7 @@ function freshState() {
     comments: structuredClone(COMMENTS),
     reports: structuredClone(REPORTS),
     reactions: structuredClone(REACTIONS),
+    savedDishes: {},
     shares: {}, // postId -> số lượt chia sẻ
     reportedBy: new Set(), // `${userId}|${targetType}|${targetId}` để trả 409 khi báo cáo trùng
     profiles: {}, // userId -> { display_name, avatar_url }
@@ -447,6 +448,33 @@ const routes = [
     state.posts.push(post)
     draft.deleted = true
     return created(postDetail(post, userId))
+  }],
+
+  ['GET', '/me/saved-dishes', ({ session, userId }) => {
+    if (!session) return unauthorized()
+    const list = state.savedDishes[userId] ?? []
+    const data = list.map((dishId) => {
+      const dish = DISHES.find((d) => d.id === dishId)
+      if (!dish) return { dish_id: dishId, name: null, image_url: null, unavailable: true }
+      return { dish_id: dish.id, name: dish.name, image_url: dish.image_url, unavailable: false }
+    })
+    return ok(data)
+  }],
+  ['PUT', '/me/saved-dishes/:id', ({ params, session, userId }) => {
+    if (!session) return unauthorized()
+    const dish = DISHES.find((d) => d.id === params.id)
+    if (!dish) return notFound('Không tìm thấy món ăn')
+    const list = (state.savedDishes[userId] ??= [])
+    const payload = { dish_id: dish.id, name: dish.name, image_url: dish.image_url, unavailable: false }
+    if (list.includes(dish.id)) return ok(payload)
+    list.unshift(dish.id)
+    return created(payload)
+  }],
+  ['DELETE', '/me/saved-dishes/:id', ({ params, session, userId }) => {
+    if (!session) return unauthorized()
+    const list = state.savedDishes[userId] ?? []
+    state.savedDishes[userId] = list.filter((dishId) => dishId !== params.id)
+    return noContent()
   }],
 
   ['GET', '/me/profile', ({ session, userId }) => {
