@@ -7,8 +7,10 @@ import { paginationQuerySchema } from '../utils/pagination.js';
 import { listDrafts } from '../services/drafts.service.js';
 import { requireActiveMember } from '../middleware/requireActiveMember.js';
 import { replaceAllergiesSchema, updateProfileSchema } from '../schemas/profile.schema.js';
+import { replacePreferencesSchema } from '../schemas/preferences.schema.js';
 import { getOwnAllergies, getOwnProfile, replaceOwnAllergies, updateOwnProfile } from '../services/profile.service.js';
 import { createSavedDishesRouter } from './saved-dishes.routes.js';
+import { getOwnPreferences, replaceOwnPreferences } from '../services/preferences.service.js';
 
 const serviceRoleProfileClient = {
   from(table) {
@@ -45,6 +47,15 @@ export function createMeRouter(profileClient = serviceRoleProfileClient) {
     const query = paginationQuerySchema.parse(req.query);
     res.set('Cache-Control', 'private, no-store');
     res.json(await listDrafts(req.auth, query));
+  });
+
+  router.get('/preferences', requireAuth, async (req, res) => {
+    res.json({ data: await getOwnPreferences(req.auth) });
+  });
+
+  router.put('/preferences', requireAuth, async (req, res) => {
+    const input = replacePreferencesSchema.parse(req.body);
+    res.json({ data: await replaceOwnPreferences(req.auth, input) });
   });
 
   return router;

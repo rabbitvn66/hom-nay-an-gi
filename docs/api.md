@@ -1346,6 +1346,40 @@ Lỗi: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOU
 
 Lỗi: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `409 PROFILE_NOT_FOUND`, `500 INTERNAL_ERROR`.
 
+
+#### FS02 — Sở thích ăn uống và ưu tiên gợi ý (US4, QĐ 1.3)
+
+**Danh mục thuộc tính chọn sở thích (công khai):**
+
+- `GET /api/dish-attributes` — không yêu cầu đăng nhập; đọc `public.thuoc_tinh_mon` (`ma_tt`, `nhom_tt`, `gia_tri`) qua anon client và chỉ trả hai nhóm thuộc tính hỗ trợ:
+  - `CATEGORY` (chuẩn hóa `nhom_tt` thuộc `LOAI_MON`, `LOAI`, `CATEGORY`, `TYPE`).
+  - `FLAVOR` (chuẩn hóa `nhom_tt` thuộc `KHAU_VI`, `KHAUVI`, `FLAVOR`, `TASTE`).
+- Response `200 OK`: `{ "data": [{ "id": 1, "group": "CATEGORY", "name": "Món nước" }, { "id": 4, "group": "FLAVOR", "name": "Cay" }] }`. Lỗi: `500 INTERNAL_ERROR`.
+
+**Xem và cập nhật sở thích của tôi (yêu cầu đăng nhập `ACTIVE`, có RLS):**
+
+| Endpoint | Request | Thành công | Lỗi |
+|---|---|---|---|
+| `GET /api/me/preferences` | Bearer token | `200`, `{ "data": Preferences }` | `401 UNAUTHORIZED`, `403 FORBIDDEN`, `409 PROFILE_NOT_FOUND`, `500 INTERNAL_ERROR` |
+| `PUT /api/me/preferences` | Bearer token và `{ "attribute_ids": [1, 4] }` | `200`, `{ "data": Preferences }` sau khi lưu | `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `409 PROFILE_NOT_FOUND`, `500 INTERNAL_ERROR` |
+
+Ví dụ `Preferences`:
+```json
+{
+  "attribute_ids": [1, 4],
+  "attributes": [
+    { "id": 1, "group": "CATEGORY", "name": "Món nước" },
+    { "id": 4, "group": "FLAVOR", "name": "Cay" }
+  ]
+}
+```
+
+- Mọi thao tác đọc/ghi trên `public.so_thich_nguoi_dung` chạy bằng user client (`createUserClient(accessToken)`) theo JWT của người gọi nên tuân thủ trực tiếp RLS (`ma_nd = auth.uid()` và `app_private.active_user()`). Quản trị viên cũng không đọc hay sửa được sở thích của người khác.
+- `PUT` thay thế toàn bộ danh sách sở thích của chính người gọi (`[]` để xóa hết); bỏ qua `user_id` nếu client gửi kèm; từ chối (`400 VALIDATION_ERROR`) khi trùng ID, sai kiểu, có trường lạ, hoặc chứa ID không tồn tại / không thuộc nhóm `CATEGORY`/`FLAVOR` (không làm mất sở thích đã lưu trước đó).
+- **Ưu tiên gợi ý (`GET /api/suggestions`):**
+  - **Khách (chưa đăng nhập):** giữ nguyên hoàn toàn hành vi cũ, không truy vấn `so_thich_nguoi_dung` hay `mon_an_thuoc_tinh`.
+  - **Thành viên đã đăng nhập:** sau khi áp dụng toàn bộ bộ lọc hiện có (`the`, `vung_mien`, `exclude`, lọc dị ứng), backend đếm số thuộc tính khớp giữa `mon_an_thuoc_tinh` và `so_thich_nguoi_dung` của người gọi và ưu tiên món có số thuộc tính khớp cao hơn lên trước (khi `random=false`: sắp theo số khớp giảm dần rồi `ma_mon` tăng dần; khi `random=true`: xáo trộn trong từng bậc số khớp từ cao đến thấp). Món không khớp sở thích không bị loại khỏi danh sách mà xếp sau các món khớp. Nếu người dùng chưa lưu sở thích thì giữ nguyên thứ tự mặc định.
+
 ---
 
 ### 10.12. Ánh xạ JSON ↔ Database và yêu cầu cho DB18
