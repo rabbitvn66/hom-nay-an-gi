@@ -199,6 +199,83 @@ export function createSuggestionsService(
     return minByDish;
   }
 
+  async function loadOutsidePreferenceIds(userId) {
+    const [preferences, attributes] =
+      await Promise.all([
+        query(
+          'so_thich_nguoi_dung',
+          client
+            .from('so_thich_nguoi_dung')
+            .select('ma_tt')
+            .eq('ma_nd', userId)
+        ),
+
+        query(
+          'thuoc_tinh_mon',
+          client
+            .from('thuoc_tinh_mon')
+            .select('ma_tt, nhom_tt')
+        )
+      ]);
+
+    // Chỉ giữ thuộc tính loại món và khẩu vị.
+    const validIds = new Set(
+      attributes
+        .filter(attribute =>
+          PREFERENCE_GROUPS.has(
+            normalizeGroup(attribute.nhom_tt)
+          )
+        )
+        .map(attribute => attribute.ma_tt)
+    );
+
+    // Tập thuộc tính yêu thích của người dùng.
+    const preferredIds = new Set(
+      preferences
+        .map(row => row.ma_tt)
+        .filter(id => validIds.has(id))
+    );
+
+    if (preferredIds.size === 0) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Bạn cần lưu sở thích trước khi khám phá món mới'
+      );
+    }
+
+    // Lấy những thuộc tính hợp lệ
+    // nhưng không thuộc sở thích đã lưu.
+    return new Set(
+      [...validIds].filter(id => !preferredIds.has(id))
+    );
+  }
+
+  async function findExplorableDishIds(
+  dishIds,
+  outsideIds
+) {
+  if (
+    dishIds.length === 0 ||
+    outsideIds.size === 0
+  ) {
+    return new Set();
+  }
+
+  const links = await query(
+    'mon_an_thuoc_tinh',
+    client
+      .from('mon_an_thuoc_tinh')
+      .select('ma_mon, ma_tt')
+      .in('ma_mon', dishIds)
+      .in('ma_tt', [...outsideIds])
+  );
+
+  return new Set(
+    links.map(row => row.ma_mon)
+  );
+}
+
   // Lấy thời gian của đúng công thức được chọn
   // sau khi lọc dị ứng.
   async function loadSelectedRecipeTimes(recipeIds) {
@@ -326,8 +403,13 @@ export function createSuggestionsService(
       allergy_group_ids = [],
       filterAllergies = false,
       userId = null,
-      prioritizePreferences = false
+      prioritizePreferences = false,
+      explore = false
     }) {
+
+      const outsideIds = explore
+        ? await loadOutsidePreferenceIds(userId)
+        : null;
 
       // 1. Lọc món theo tất cả tag được chọn.
       let allowedByTags = null;
@@ -367,7 +449,7 @@ export function createSuggestionsService(
       // 5. Loại món trong exclude hoặc thiếu ảnh, mô tả.
       const excluded = new Set(exclude);
 
-      const candidates = (
+      let candidates = (
         await query('mon_an', dishesQuery)
       ).filter(dish =>
         hasText(dish.hinh_anh) &&
@@ -375,6 +457,18 @@ export function createSuggestionsService(
         !excluded.has(dish.ma_mon)
       );
 
+      // Khám phá món ngoài sở thích.
+      if (explore) {
+        const explorableIds =
+          await findExplorableDishIds(
+            candidates.map(dish => dish.ma_mon),
+            outsideIds
+          );
+
+        candidates = candidates.filter(dish =>
+          explorableIds.has(dish.ma_mon)
+        );
+      }
       if (candidates.length === 0) {
         return [];
       }
@@ -402,7 +496,7 @@ export function createSuggestionsService(
       // 7. Ưu tiên theo sở thích đã lưu (chỉ khi đã đăng nhập), rồi random hoặc sắp xếp theo ID.
       let preferenceScores = new Map();
 
-      if (prioritizePreferences && userId) {
+      if (!explore && prioritizePreferences && userId) {
         preferenceScores = await loadPreferenceMatchCounts(
           eligible.map(dish => dish.ma_mon),
           userId
@@ -483,4 +577,25 @@ export function createSuggestionsService(
       });
     }
   };
+}
+
+const PREFERENCE_GROUPS = new Set([
+  'LOAI_MON',
+  'LOAI',
+  'CATEGORY',
+  'TYPE',
+  'KHAU_VI',
+  'KHAUVI',
+  'FLAVOR'
+]);
+
+function normalizeGroup(value) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .trim()
+    .replace(/\s+/g, '_')
+    .toUpperCase();
 }
