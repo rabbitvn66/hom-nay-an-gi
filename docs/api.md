@@ -306,7 +306,7 @@ Không trả email, số điện thoại hoặc dữ liệu nhạy cảm của n
 - **Danh sách ID** trong CSV: số nguyên dương, loại trùng trước khi xử lý.
 - **Mã (code):** chữ in hoa, số và `_` (ví dụ `TROI_MUA`, `MAN`, `BAC`). Mã không nằm trong tập cho phép trả 400.
 - **Mã tag hoàn cảnh** (chip tab Gợi ý): `TROI_MUA`, `LUOI_NAU`, `CUOI_THANG`, `NAU_CHO_4`, `AN_NHE`. API **luôn dùng mã viết hoa**. Trong DB, `tag.slug` bắt buộc dạng chữ thường kebab-case (`CHECK slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`). **Đã chốt (PO 22/11/2026, Q15):** backend ánh xạ hai chiều, mã API = slug in hoa với `-` thành `_` (`troi-mua` ↔ `TROI_MUA`, `nau-cho-4` ↔ `NAU_CHO_4`), áp dụng cho cả `the` (vào) lẫn `tags[]` (ra). Dữ liệu tag phải theo đúng quy tắc slug này.
-- **Mã khẩu vị:** `MAN`, `CAY`, `NGOT`, `CHUA`, `THANH` (theo frontend). `mon_an` không có cột khẩu vị, chưa biết lưu ở đâu nên `flavor` hiện luôn `null` (xem 7.9).
+- **Mã khẩu vị:** `MAN`, `CAY`, `NGOT`, `CHUA`, `THANH`. Khẩu vị lưu trong `thuoc_tinh_mon` (`nhom_tt = 'KHAU_VI'`) qua `mon_an_thuoc_tinh`. KAN-297 xác nhận bộ lọc khẩu vị; trường `flavor` trong response gợi ý và chi tiết món vẫn chưa được xác minh trong task này.
 - **Mã vùng miền:** DB (`mon_an.vung_mien`) lưu `BAC`, `TRUNG`, `NAM`, `KHAC`; `NULL` nghĩa là chưa phân loại. Bộ lọc `vung_mien` nhận cả bốn mã; frontend hiện chỉ có chip `BAC`/`TRUNG`/`NAM`.
 - Endpoint trả danh sách **không phân trang** (`suggestions`, `ingredients`, `dishes/match`) dùng envelope `{ "data": [ ] }`, không có `meta`. `GET /api/dishes` và `GET /api/dishes/:id/recipes` giữ phân trang mục 1.3.
 - **Thứ tự đăng ký route (backend):** `GET /api/dishes/match` phải đăng ký trước các route có `:id` cùng tiền tố, nếu không `match` bị hiểu là ID và trả 400.
@@ -518,7 +518,7 @@ Giữ nguyên `search`, `ingredients`, `page`, `limit` và response như mục 2
 |---|---|---|
 | `search` | Không | **Nâng cấp:** không phân biệt hoa thường **và không phân biệt dấu** (`pho bo` tìm được `Phở bò`). SQL `supabase/search_public_dishes.sql` (RPC `search_public_dishes`) đã so khớp bằng `unaccent(lower(...))`; BE09 dùng lại hoặc mở rộng RPC để thêm bộ lọc `the`/`flavor`/`max_cook_time`. |
 | `the` | Không | CSV mã tag (mã API, ánh xạ sang `tag.slug` theo 7.0), điều kiện AND. Mã lạ → 400. |
-| `category` | Không | Một mã loại món gồm 1–100 ký tự thuộc `A–Z`, `0–9` hoặc `_`. |
+| `category` | Không | Một mã loại món gồm 1–100 ký tự thuộc `A–Z`, `0–9` hoặc `_`. Lấy từ `GET /api/dishes/categories`, ví dụ `MON_MAN`, `MON_CHAY`, `MON_NUOC`. |
 | `flavor` | Không | Một mã khẩu vị (`MAN`, `CAY`, `NGOT`, `CHUA`, `THANH`). Mã lạ → 400. |
 | `max_cook_time` | Không | Số nguyên 1–1440 (phút). Chỉ trả món có ít nhất một công thức `ACTIVE` với `thoi_gian_phut ≤` giá trị này (tương đương `MIN ≤` giá trị, và cùng nghĩa với `max_minutes` của RPC `search_dishes`); món chưa có thời gian bị loại khi dùng bộ lọc này. |
 
@@ -529,6 +529,13 @@ Danh sách món hỗ trợ tham số lọc dị ứng Sprint 3 `allergy_group_id
 Lỗi: `400`, `500`.
 
 ---
+
+### 7.4a. `GET /api/dishes/categories` — Danh sách loại món (KAN-297)
+
+- Công khai, không cần đăng nhập, không yêu cầu query, không phân trang.
+- Nguồn: `thuoc_tinh_mon`, nhóm `LOAI_MON`; mã chuẩn hóa in hoa, không dấu, các từ nối bằng `_`. Bỏ mã trùng, sắp xếp theo tên tiếng Việt.
+- Response `200`: `{"data":[{"code":"MON_MAN","name":"Món mặn"},{"code":"MON_CHAY","name":"Món chay"}]}`. Lỗi `500 INTERNAL_ERROR`.
+- Bộ lọc loại món/khẩu vị kết hợp AND với tên và các bộ lọc khác (mục 7.4). Quyền `service_role` được cấp tại migration `202612260003_dish_category_grants.sql`; seed khẩu vị riêng `supabase/seed_dish_flavors.sql` (không chạy tự động).
 
 ### 7.5. `GET /api/dishes/:id` — Chi tiết món
 
@@ -689,7 +696,7 @@ Nguồn: migration DB10–DB12 trên `origin/db` (`23b78ef`), `docs/schema-notes
 | Nội dung | Tình trạng |
 |---|---|
 | Slug thật của chip hoàn cảnh | Hai bảng `tag` và `mon_an_tag` đã có dữ liệu trên Supabase chung. Lọc `the` trả món có liên kết với tag phù hợp quy tắc mã ↔ slug (Q15) |
-| `flavor`, lọc `flavor` | `mon_an` không có cột khẩu vị. Ứng viên chưa xác nhận: `thuoc_tinh_mon` (`nhom_tt`, `gia_tri`) qua `mon_an_thuoc_tinh`. **`flavor = null` trong Sprint 2** (PO chốt); nguồn dữ liệu xử lý ở Sprint 3 |
+| Trường `flavor` trong response | Bộ lọc khẩu vị hoạt động theo KAN-297 trên `thuoc_tinh_mon`; việc trả trường `flavor` trong response gợi ý và chi tiết chưa được xác minh. |
 | `servings` | Không có cột khẩu phần. PO chốt: luôn `null` ở Sprint 2, thêm cột ở Sprint 3 |
 | `incomplete` của công thức (7.5–7.7) | **Đã chốt (PO, Q17):** `NOT du_thong_tin_huong_dan`, với `du_thong_tin_huong_dan` = `trang_thai_thanh_phan = 'COMPLETE'` và có `thoi_gian_phut` và có ít nhất một bước (định nghĩa của view `thong_tin_cong_thuc`). View do migration chỉ cấp `SELECT` cho `anon`, `authenticated`; TV3 đã cấp thêm cho `service_role` trên Supabase (23/11/2026, đọc được), nên backend có thể đọc view hoặc tính cùng điều kiện trên bảng `cong_thuc` và `buoc_cong_thuc` |
 | Công thức công khai (7.5–7.7) | **Đã chốt (PO, Q3):** `cong_thuc.trang_thai = 'ACTIVE'` và mọi bài đăng gắn kèm (`bai_dang.ma_ct`) phải `PUBLIC`; DB chỉ kiểm tra `ACTIVE` (RLS) nên backend (BE09) tự kiểm tra bài đăng. Migration chưa thấy ràng buộc mỗi công thức chỉ có một bài đăng |
