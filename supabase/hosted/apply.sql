@@ -18,6 +18,13 @@
 \ir ../migrations/20261220104123_post_reactions_like_only.sql
 \ir ../migrations/20261221000000_revoke_legacy_profile_rpc.sql
 \ir ../migrations/20261221000100_ingredient_search_infix.sql
+\ir ../migrations/20261221000200_be25_post_search.sql
+\ir ../migrations/20261221000300_be25_comment_mutations.sql
 \ir ../migrations/20261222000100_be21_restaurants.sql
 \ir ../migrations/20261222000200_be23_reviews.sql
+\ir ../migrations/20261222000300_be24_post_edit_drafts.sql
+\ir ../migrations/202612260001_fix_s46_recipe_visibility.sql
+\ir ../migrations/202612260002_fix_s50_review_interactions.sql
+\ir ../migrations/202612260003_dish_category_grants.sql
+\ir ../migrations/202612260004_fs03_supabase_storage.sql
 \ir verify.sql
