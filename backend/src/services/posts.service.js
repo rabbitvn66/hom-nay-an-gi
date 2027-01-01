@@ -3,6 +3,7 @@ import { AppError } from '../utils/AppError.js';
 import { hasPrimaryIngredient, primaryIngredientRequiredError } from '../utils/primaryIngredient.js';
 import { parsePostUpdate } from '../schemas/posts.schema.js';
 import { getCurrentProfile } from './me.service.js';
+import { signAttachmentList, signPostsAttachments } from './uploads.service.js';
 
 // Danh sách bài viết công khai. type = REVIEW lấy bài đánh giá của mọi quán ACTIVE
 // (RPC get_public_reviews, p_restaurant_id NULL); mặc định RECIPE giữ đường cũ.
@@ -12,7 +13,8 @@ export async function listPosts({
   type = 'RECIPE'
 }) {
   const review = type === 'REVIEW';
-  const { data, error } = await getAnonClient().rpc(
+  const anonClient = getAnonClient();
+  const { data, error } = await anonClient.rpc(
     review ? 'get_public_reviews' : 'get_public_posts',
     review
       ? { p_restaurant_id: null, p_limit: limit, p_offset: (page - 1) * limit }
@@ -29,9 +31,11 @@ export async function listPosts({
     );
   }
 
+  const signedData = await signPostsAttachments(anonClient, data.data ?? []);
+
   return {
     // Bài RECIPE đọc từ RPC cũ (không sửa) nên backend tự gắn type; REVIEW đã có type từ RPC mới.
-    data: (data.data ?? []).map(post => (review ? post : { ...post, type: 'RECIPE' })),
+    data: signedData.map(post => (review ? post : { ...post, type: 'RECIPE' })),
     meta: {
       page,
       limit,
@@ -87,7 +91,11 @@ export async function getPostById(id, accessToken) {
     );
   }
 
-  return recipe ? { ...data, type: 'RECIPE', edited_at: editedAt } : data;
+  const result = recipe ? { ...data, type: 'RECIPE', edited_at: editedAt } : data;
+  if (Array.isArray(result.attachments) && result.attachments.length > 0) {
+    return { ...result, attachments: await signAttachmentList(client, result.attachments) };
+  }
+  return result;
 }
 
 // Lấy danh sách bình luận công khai.
@@ -179,6 +187,10 @@ export const RPC_ERRORS = {
   ERR_INGREDIENT_DUPLICATE: () =>
     new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
       { field: 'ingredients', message: 'Nguyên liệu bị trùng trong cùng công thức' }
+    ]),
+  ERR_INVALID_ATTACHMENT: () =>
+    new AppError(400, 'VALIDATION_ERROR', 'Tệp đính kèm không hợp lệ', [
+      { field: 'attachments', message: 'Tệp đính kèm không hợp lệ hoặc không thuộc quyền sở hữu của bạn' }
     ])
 };
 
@@ -224,7 +236,14 @@ async function savePost(client, rpc, params, errors = RPC_ERRORS) {
 }
 
 export async function createPost({ accessToken, input }) {
-  return savePost(createUserClient(accessToken), 'create_post_with_recipe', recipeParams(input));
+  const client = createUserClient(accessToken);
+  const params = recipeParams(input);
+  if (Array.isArray(input.attachments) && input.attachments.length > 0) params.p_attachments = input.attachments;
+  const data = await savePost(client, 'create_post_with_recipe', params);
+  if (Array.isArray(data?.attachments) && data.attachments.length > 0) {
+    return { ...data, attachments: await signAttachmentList(client, data.attachments) };
+  }
+  return data;
 }
 
 function checkDatabaseError(error) {
@@ -290,8 +309,8 @@ export async function deletePost({ userId, accessToken }, id) {
 // Tạo bài đánh giá quán (docs/api.md mục 10.6). Người đăng lấy từ token; RPC kiểm tra quán
 // và món còn ACTIVE, rating 1–5, rồi ghi bài REVIEW PUBLIC trong một câu lệnh.
 export async function createReview({ accessToken, input }) {
-  const { data, error } = await createUserClient(accessToken)
-    .rpc('create_review_post', reviewParams(input));
+  const userClient = createUserClient(accessToken);
+  const { data, error } = await userClient.rpc('create_review_post', reviewParams(input));
 
   if (error) {
     const key = Object.keys(RPC_ERRORS).find(k => error.message?.includes(k));
@@ -300,7 +319,42 @@ export async function createReview({ accessToken, input }) {
     throw new AppError(500, 'INTERNAL_ERROR', 'Đã xảy ra lỗi hệ thống khi lưu bài đánh giá');
   }
 
+  if (Array.isArray(data?.attachments) && data.attachments.length > 0) {
+    return {
+      ...data,
+      attachments: await signAttachmentList(userClient, data.attachments)
+    };
+  }
+
   return data;
+}
+
+export async function attachPostMedia({ accessToken, postId, attachments }) {
+  const userClient = createUserClient(accessToken);
+
+  const { data, error } = await userClient.rpc('attach_post_media', {
+    p_post_id: postId,
+    p_attachments: attachments
+  });
+
+  if (error) {
+    if (error.message?.includes('ERR_UNAUTHORIZED')) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Bạn cần đăng nhập để thực hiện thao tác này');
+    }
+    if (error.message?.includes('ERR_FORBIDDEN')) {
+      throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền gắn tệp vào bài viết này');
+    }
+    if (error.message?.includes('ERR_POST_NOT_FOUND')) {
+      throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy bài viết');
+    }
+    if (error.message?.includes('ERR_INVALID_ATTACHMENT')) {
+      throw RPC_ERRORS.ERR_INVALID_ATTACHMENT();
+    }
+    console.error('[POSTS SERVICE ERROR - attachPostMedia]', error);
+    throw new AppError(500, 'INTERNAL_ERROR', 'Đã xảy ra lỗi hệ thống khi lưu tệp đính kèm');
+  }
+
+  return signAttachmentList(userClient, data ?? []);
 }
 
 // Ánh xạ lỗi của các RPC tương tác.

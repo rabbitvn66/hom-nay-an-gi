@@ -144,6 +144,7 @@ export default function CreatePostPage() {
       <RecipePostForm
         key={formKey}
         initialValues={queryDraftId ? draftState.initialValues : null}
+        allowMedia={!activeDraftId}
         hasExistingDraft={Boolean(activeDraftId)}
         onSubmit={handleSubmit}
         onSaveDraft={handleSaveDraft}

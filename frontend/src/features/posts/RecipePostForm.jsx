@@ -7,6 +7,7 @@ import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
 import { ReloginDialog } from '../auth/ReloginDialog'
 import { DishPicker } from './DishPicker'
+import { MediaUploader } from './MediaUploader'
 import { describeDraftError, describePostMutationError } from './postErrors'
 import {
   hasAnyDraftContent,
@@ -57,6 +58,7 @@ function serializeForm(form) {
       role: r.role,
     })),
     steps: form.steps.map((s) => s.content),
+    attachments: form.attachments.map(({ path, type }) => ({ path, type })),
   })
 }
 
@@ -73,6 +75,7 @@ export function RecipePostForm({
   cancelTo = null,
   cancelLabel = vi.editPost.cancel,
   hasExistingDraft = false,
+  allowMedia = false,
   onSubmit,
   onSaveDraft = null,
 }) {
@@ -90,13 +93,15 @@ export function RecipePostForm({
   const [ingredients, setIngredients] = useState(() => buildInitialIngredients(initialValues?.ingredients))
   const [steps, setSteps] = useState(() => buildInitialSteps(initialValues?.steps))
 
+  const [attachments, setAttachments] = useState([])
+  const [uploading, setUploading] = useState(false)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
   const [draftNotice, setDraftNotice] = useState('')
   const [busyAction, setBusyAction] = useState(null) // null | 'submit' | 'draft'
   const [reloginAction, setReloginAction] = useState(null) // null | 'submit' | 'draft'
 
-  const form = { dishId: dish?.id ?? null, title, content, ingredients, steps }
+  const form = { dishId: dish?.id ?? null, title, content, ingredients, steps, attachments }
   const currentSnapshot = serializeForm(form)
   const [savedSnapshot, setSavedSnapshot] = useState(() => currentSnapshot)
   const dirty = currentSnapshot !== savedSnapshot
@@ -131,7 +136,7 @@ export function RecipePostForm({
   }
 
   async function submit() {
-    if (busyAction) return
+    if (busyAction || uploading) return
     setFormError('')
     setDraftNotice('')
     const clientErrors = validatePostForm(form)
@@ -172,9 +177,13 @@ export function RecipePostForm({
   }
 
   async function saveDraft() {
-    if (!onSaveDraft || busyAction) return
+    if (!onSaveDraft || busyAction || uploading) return
     setFormError('')
     setDraftNotice('')
+    if (attachments.length) {
+      setFormError('Bản nháp chưa hỗ trợ tệp đính kèm. Vui lòng xóa tệp hoặc đăng bài trực tiếp.')
+      return
+    }
     if (!hasAnyDraftContent(form)) {
       setFormError(t.draftEmpty)
       return
@@ -215,7 +224,7 @@ export function RecipePostForm({
   const update = (setter, key, patch) => setter((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const submitting = busyAction === 'submit'
   const savingDraft = busyAction === 'draft'
-  const busy = busyAction !== null
+  const busy = busyAction !== null || uploading
 
   return (
     <>
@@ -369,6 +378,10 @@ export function RecipePostForm({
           </Button>
         </fieldset>
 
+        {allowMedia && (
+          <MediaUploader items={attachments} onChange={(next) => { setAttachments(next); clearError('attachments') }}
+            onUploadingChange={setUploading} disabled={busyAction !== null} error={errors.attachments} />
+        )}
         {draftNotice && (
           <Alert tone="success">
             <div className="flex flex-wrap items-center justify-between gap-2">

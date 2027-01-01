@@ -8,6 +8,7 @@ import {
   createPostSchema,
   createReviewSchema,
   postTypeBodySchema,
+  attachPostMediaSchema,
   setReactionSchema,
   createCommentSchema,
   searchPostsQuerySchema,
@@ -167,6 +168,27 @@ export async function createCommentHandler(req, res, next) {
       data: result
     });
 
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// POST /api/posts/:id/attachments
+export async function attachPostMediaHandler(req, res, next) {
+  try {
+    const { id } = postIdParamSchema.parse(req.params);
+    const { attachments } = attachPostMediaSchema.parse(req.body);
+    const { accessToken } = req.auth;
+
+    const list = await postsService.attachPostMedia({
+      accessToken,
+      postId: id,
+      attachments
+    });
+
+    return res.status(201).json({
+      data: list
+    });
   } catch (err) {
     return next(err);
   }

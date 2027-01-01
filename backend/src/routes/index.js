@@ -10,6 +10,7 @@ import { moderationRouter } from './moderation.routes.js';
 import { createAllergyGroupsRouter } from './allergy-groups.routes.js';
 import { createRestaurantsRouter } from './restaurants.routes.js';
 import { createDishAttributesRouter } from './dish-attributes.routes.js';
+import { uploadsRouter } from './uploads.routes.js';
 
 export function createApiRouter({
   dishesClient, profileClient, ingredientsClient, suggestionsClient, allergyGroupsClient, restaurantsClient, dishAttributesClient
@@ -20,6 +21,7 @@ export function createApiRouter({
   apiRouter.use('/posts', postsRouter);
   apiRouter.use('/drafts', draftsRouter);
   apiRouter.use('/restaurants', createRestaurantsRouter(restaurantsClient));
+  apiRouter.use('/uploads', uploadsRouter);
   apiRouter.use('/dishes', createDishesRouter(dishesClient));
   apiRouter.use('/recipes', createRecipesRouter(dishesClient));
   apiRouter.use('/ingredients', createIngredientsRouter(ingredientsClient));
