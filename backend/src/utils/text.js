@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // Làm sạch văn bản.
-function cleanText(value) {
+export function cleanText(value) {
   return value
     .replace(/<[^>]*>/g, '')
     .replace(
