@@ -213,6 +213,7 @@ export default function CommunityPage() {
   return (
     <>
       <PageHeader title={copy.title} subtitle={copy.subtitle} />
+      {location.state?.deleted === true && <Alert tone="success" className="mb-6">{vi.post.deleted}</Alert>}
       <div className="mx-auto max-w-2xl">
         <PostSearchForm key={keyword} keyword={keyword} onSearch={(value) => updateSearch(type, value)} />
         <div role="tablist" aria-label={copy.tabsLabel} className="mb-6 flex border-b border-border">
